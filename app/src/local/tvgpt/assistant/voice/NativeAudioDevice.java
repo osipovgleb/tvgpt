@@ -3,6 +3,7 @@ package local.tvgpt.assistant.voice;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaRecorder;
+import android.os.Build;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 final class NativeAudioDevice {
@@ -17,8 +18,13 @@ final class NativeAudioDevice {
 
   private JavaAudioDeviceModule createModule(
       Context context, VoiceTransport.Listener listener, boolean playbackOnly) {
+    // Xiaomi TV Stick 4K only starts its Bluetooth remote audio bridge for speech recognition.
+    int source =
+        "MiTV-AYFR0".equals(Build.MODEL)
+            ? MediaRecorder.AudioSource.VOICE_RECOGNITION
+            : MediaRecorder.AudioSource.MIC;
     return JavaAudioDeviceModule.builder(context)
-        .setAudioSource(MediaRecorder.AudioSource.MIC)
+        .setAudioSource(source)
         .setInputSampleRate(16000)
         .setUseStereoInput(false)
         .setUseStereoOutput(false)
