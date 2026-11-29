@@ -4,6 +4,27 @@ import java.util.*;
 
 public class AssistantSetupTest {
   public static void main(String[] args) throws Exception {
+    List<String> normalCalls = new ArrayList<>();
+    String googleRecognizer = "com.google.android.katniss/.Recognition";
+    String[] recognizer = {googleRecognizer};
+    AssistantSetup.configure(
+        command -> {
+          normalCalls.add(command);
+          if (command.startsWith("cmd role "))
+            recognizer[0] = "local.tvgpt.assistant/.RecognitionAdapter";
+          if (command.equals("settings get secure voice_recognition_service")) return recognizer[0];
+          if (command.equals(
+              "settings put secure voice_recognition_service '" + googleRecognizer + "'"))
+            recognizer[0] = googleRecognizer;
+          return command.startsWith("settings get")
+              ? "local.tvgpt.assistant/.AssistantService\n"
+              : "";
+        },
+        false);
+    if (!recognizer[0].equals(googleRecognizer)
+        || normalCalls.stream().anyMatch(command -> command.startsWith("pm disable-user")))
+      throw new AssertionError("Default setup must preserve Google voice input");
+
     List<String> calls = new ArrayList<>();
     String result =
         AssistantSetup.configure(
@@ -11,17 +32,19 @@ public class AssistantSetupTest {
               calls.add(command);
               return command.startsWith("settings get")
                   ? "local.tvgpt.assistant/.AssistantService\n"
-                  : command.startsWith("pm list packages -d")
+                  : command.startsWith("pm list packages")
                       ? "package:com.google.android.katniss\n"
                       : "";
-            });
+            },
+            true);
     if (!result.contains("отключён")
         || calls.stream()
             .noneMatch(s -> s.equals("pm disable-user --user 0 com.google.android.katniss")))
       throw new AssertionError("Setup omitted verified Google voice handover");
     try {
       AssistantSetup.configure(
-          command -> command.startsWith("settings get") ? "com.google.android.katniss/.Old" : "");
+          command -> command.startsWith("settings get") ? "com.google.android.katniss/.Old" : "",
+          false);
       throw new AssertionError("Claimed success without verified default assistant");
     } catch (IllegalStateException expected) {
     }

@@ -15,12 +15,22 @@ public final class VoiceSessionTest {
     active.peer.listener.ready();
     active.peer.listener.ready();
     check(active.listener.ready == 1, "one connection must produce one startup cue");
+    int[] captureSignals = {0};
+    active.session.restartCapture(() -> captureSignals[0]++);
+    check(
+        active.peer.restarts == 1 && active.peer.starts == 1 && active.signalling.offers == 1,
+        "reopening capture must keep the current transport and signalling");
+    check(captureSignals[0] == 0, "a restart request alone must not signal capture ready");
+    active.peer.captureReady.run();
+    check(captureSignals[0] == 1, "the transport must be able to confirm resumed capture");
     active.session.setMuted(true);
     check(active.peer.muted, "mute must reach the real transport");
     active.peer.listener.event("control-event");
     check(active.signalling.events == 1, "control events must reach Live signalling");
     active.session.close(() -> active.listener.releases++);
     check(active.signalling.closed, "ending must close the Live session");
+    active.session.restartCapture(() -> captureSignals[0]++);
+    check(active.peer.restarts == 1, "a closed session cannot reopen capture");
     check(active.listener.releases == 0, "wake must wait for actual microphone release");
     active.peer.listener.offer("late-offer");
     active.peer.listener.ready();
@@ -87,10 +97,10 @@ public final class VoiceSessionTest {
 
   private static final class Peer implements VoiceTransport {
     VoiceTransport.Listener listener;
-    int starts;
+    int starts, restarts;
     boolean muted;
     String answer;
-    Runnable released;
+    Runnable released, captureReady;
 
     public void start() {
       starts++;
@@ -102,6 +112,11 @@ public final class VoiceSessionTest {
 
     public void setMuted(boolean value) {
       muted = value;
+    }
+
+    public void restartCapture(Runnable ready) {
+      restarts++;
+      captureReady = ready;
     }
 
     public void close(Runnable callback) {

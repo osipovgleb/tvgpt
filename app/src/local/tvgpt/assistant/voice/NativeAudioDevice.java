@@ -3,26 +3,30 @@ package local.tvgpt.assistant.voice;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaRecorder;
-import android.os.Build;
+import android.util.Log;
+import java.util.concurrent.atomic.AtomicReference;
 import org.webrtc.audio.JavaAudioDeviceModule;
 
 final class NativeAudioDevice {
   private final JavaAudioDeviceModule module;
+  private final boolean voiceRecognition;
+  private final AtomicReference<Runnable> captureReady = new AtomicReference<>();
   private long measuredSamples;
   private double measuredEnergy;
   private int measuredPeak;
 
-  NativeAudioDevice(Context context, VoiceTransport.Listener listener, boolean playbackOnly) {
-    module = createModule(context, listener, playbackOnly);
+  NativeAudioDevice(
+      Context context,
+      VoiceTransport.Listener listener,
+      boolean playbackOnly,
+      MicrophoneMode mode) {
+    int source = playbackOnly ? MediaRecorder.AudioSource.MIC : microphoneSource(context, mode);
+    voiceRecognition = source == MediaRecorder.AudioSource.VOICE_RECOGNITION;
+    module = createModule(context, listener, playbackOnly, source);
   }
 
   private JavaAudioDeviceModule createModule(
-      Context context, VoiceTransport.Listener listener, boolean playbackOnly) {
-    // Xiaomi TV Stick 4K only starts its Bluetooth remote audio bridge for speech recognition.
-    int source =
-        "MiTV-AYFR0".equals(Build.MODEL)
-            ? MediaRecorder.AudioSource.VOICE_RECOGNITION
-            : MediaRecorder.AudioSource.MIC;
+      Context context, VoiceTransport.Listener listener, boolean playbackOnly, int source) {
     return JavaAudioDeviceModule.builder(context)
         .setAudioSource(source)
         .setInputSampleRate(16000)
@@ -79,9 +83,22 @@ final class NativeAudioDevice {
         .createAudioDeviceModule();
   }
 
+  private static int microphoneSource(Context context, MicrophoneMode mode) {
+    MicrophoneMode resolved = MicrophoneInput.resolve(context, mode);
+    Log.i("TVGPTAudio", "microphone mode=" + mode + " source=" + resolved);
+    return resolved == MicrophoneMode.VOICE_RECOGNITION
+        ? MediaRecorder.AudioSource.VOICE_RECOGNITION
+        : MediaRecorder.AudioSource.MIC;
+  }
+
   private void measureInput(JavaAudioDeviceModule.AudioSamples samples) {
     if (samples.getAudioFormat() != android.media.AudioFormat.ENCODING_PCM_16BIT) return;
     byte[] data = samples.getData();
+    Runnable ready = captureReady.get();
+    if (data.length >= 2 && ready != null && captureReady.compareAndSet(ready, null)) {
+      Log.i("TVGPTAudio", "Microphone samples received after assistant key");
+      ready.run();
+    }
     for (int i = 0; i + 1 < data.length; i += 2) {
       int value = (short) ((data[i] & 255) | (data[i + 1] << 8));
       measuredPeak = Math.max(measuredPeak, Math.abs(value));
@@ -101,6 +118,14 @@ final class NativeAudioDevice {
     }
   }
 
+  void setCaptureReadyCallback(Runnable callback) {
+    captureReady.set(callback);
+  }
+
+  boolean usesVoiceRecognition() {
+    return voiceRecognition;
+  }
+
   JavaAudioDeviceModule module() {
     return module;
   }
@@ -110,6 +135,7 @@ final class NativeAudioDevice {
   }
 
   void close() {
+    captureReady.set(null);
     module.release();
   }
 }

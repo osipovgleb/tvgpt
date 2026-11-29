@@ -11,6 +11,13 @@ public class AssistantInvocationTest {
     gate.hidden(4000);
     if (gate.ignoreRestart("wake", 4100)) throw new AssertionError("Voice wake must still open");
     if (gate.ignoreRestart("launch", 4100)) throw new AssertionError("Launcher must still open");
-    System.out.println("AssistantInvocationTest: normal calls and TCL duplicate hide/show passed");
+    AssistantInvocation sources = new AssistantInvocation();
+    if (!sources.fromAssistBroadcast(5000) || sources.fromSystemAssistCallback(5150))
+      throw new AssertionError("The system callback must not count a broadcast press twice");
+    if (!sources.fromSystemAssistCallback(6000) || sources.fromAssistBroadcast(6040))
+      throw new AssertionError("A late broadcast must not count a callback twice");
+    if (!sources.fromAssistBroadcast(6900) || !sources.fromAssistBroadcast(7700))
+      throw new AssertionError("Distinct broadcasts must register independently");
+    System.out.println("AssistantInvocationTest: calls, assist sources and TCL hide/show passed");
   }
 }

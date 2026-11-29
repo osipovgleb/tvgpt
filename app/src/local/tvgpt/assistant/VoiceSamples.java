@@ -3,6 +3,7 @@ package local.tvgpt.assistant;
 import android.content.Context;
 import android.os.*;
 import local.tvgpt.assistant.settings.SpeechPreset;
+import local.tvgpt.assistant.settings.VoiceCatalogue;
 
 /** Bundled official Russian previews; no microphone, network or Live session needed. */
 public final class VoiceSamples {
@@ -28,7 +29,7 @@ public final class VoiceSamples {
   }
 
   public void play(String voice, SpeechPreset preset, Listener listener) {
-    if (!voice.matches("arbor|breeze|cove|ember|juniper|maple|sol|spruce|vale")) {
+    if (!VoiceCatalogue.CANDIDATES.contains(voice)) {
       stop();
       listener.status("Нет образца этого голоса");
       return;

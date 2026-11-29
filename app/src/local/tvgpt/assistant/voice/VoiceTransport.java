@@ -23,5 +23,7 @@ public interface VoiceTransport {
 
   void setMuted(boolean muted);
 
+  default void restartCapture(Runnable captureReady) {}
+
   void close(Runnable released);
 }

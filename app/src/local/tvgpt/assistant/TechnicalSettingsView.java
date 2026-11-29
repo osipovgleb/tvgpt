@@ -11,7 +11,7 @@ final class TechnicalSettingsView extends FrameLayout {
   private final Activity host;
   private final Runnable openAssistant;
   private TextView status, code, accountLabel;
-  private View login, configure, remote;
+  private View login, configure, configureWithoutGoogle, remote;
   private DeviceLogin flow;
   private AccountStore store;
   private final local.tvgpt.assistant.ui.SettingsRows settingsRows;
@@ -119,9 +119,16 @@ final class TechnicalSettingsView extends FrameLayout {
         row(
             voice,
             SettingsGlyph.SHIELD,
-            "Заменить Google на TV GPT",
-            "Назначить системным ассистентом и освободить микрофон",
-            () -> configureAssistant());
+            "Назначить TV GPT помощником",
+            "Сохраняет голосовой ввод Google",
+            () -> configureAssistant(false));
+    configureWithoutGoogle =
+        row(
+            voice,
+            SettingsGlyph.SHIELD,
+            "Назначить и отключить голосовой Google",
+            "При конфликте за микрофон. Диктовка Gboard может отключиться.",
+            () -> configureAssistant(true));
     switchRow(
         voice,
         SettingsGlyph.VOICE,
@@ -221,8 +228,9 @@ final class TechnicalSettingsView extends FrameLayout {
     toggle.setOnCheckedChangeListener((button, value) -> action.changed(value));
   }
 
-  private void configureAssistant() {
+  private void configureAssistant(boolean disableGoogleVoice) {
     configure.setEnabled(false);
+    configureWithoutGoogle.setEnabled(false);
     showStatus("Настраиваю системного ассистента…");
     new Thread(
             () -> {
@@ -230,7 +238,8 @@ final class TechnicalSettingsView extends FrameLayout {
               try {
                 result =
                     AssistantSetup.configure(
-                        command -> AdbRemote.shell(host.getApplicationContext(), command));
+                        command -> AdbRemote.shell(host.getApplicationContext(), command),
+                        disableGoogleVoice);
               } catch (Exception e) {
                 result =
                     "Сначала подключите локальный пульт. "
@@ -240,6 +249,7 @@ final class TechnicalSettingsView extends FrameLayout {
               host.runOnUiThread(
                   () -> {
                     configure.setEnabled(true);
+                    configureWithoutGoogle.setEnabled(true);
                     showStatus(message);
                     AssistantService.refreshWake();
                   });

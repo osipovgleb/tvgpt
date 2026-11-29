@@ -43,8 +43,15 @@ public final class DataCheck extends Instrumentation {
           prefs.theme(id);
           FeatureChecks.require(prefs.theme().equals(id), "theme retention");
         }
+        prefs.voice("juniper");
+        FeatureChecks.require(
+            new local.tvgpt.assistant.settings.AssistantPreferences(getTargetContext())
+                .voice()
+                .equals("juniper"),
+            "voice selection should persist without preview playback");
         getTargetContext().getSharedPreferences("appearance_audio", 0).edit().clear().commit();
         out.putBoolean("corrupt_defaults_and_12_themes", true);
+        out.putBoolean("voice_saved_without_preview", true);
       } else if (mode.equals("write")) {
         long id =
             new KnowledgeRepository(getTargetContext())

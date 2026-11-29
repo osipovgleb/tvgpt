@@ -50,7 +50,7 @@ mkdir -p build/voice-test
 "$TVGPT_JAVA/java" -cp build/voice-test local.tvgpt.assistant.VoiceSessionTest
 "$TVGPT_JAVA/java" -cp build/voice-test local.tvgpt.assistant.OrbMotionTest
 mkdir -p build/feature-test
-"$TVGPT_JAVA/javac" -d build/feature-test app/src/local/tvgpt/assistant/settings/{OrbPalette,SpeechPreset}.java tests/PreferencesPolicyTest.java
+"$TVGPT_JAVA/javac" -d build/feature-test app/src/local/tvgpt/assistant/settings/{OrbPalette,SpeechPreset}.java app/src/local/tvgpt/assistant/voice/MicrophoneMode.java tests/PreferencesPolicyTest.java
 "$TVGPT_JAVA/java" -cp build/feature-test local.tvgpt.assistant.PreferencesPolicyTest
 "$TVGPT_JAVA/javac" -d build/feature-test app/src/local/tvgpt/assistant/data/DataPolicy.java tests/DataPolicyTest.java
 "$TVGPT_JAVA/java" -cp build/feature-test local.tvgpt.assistant.DataPolicyTest

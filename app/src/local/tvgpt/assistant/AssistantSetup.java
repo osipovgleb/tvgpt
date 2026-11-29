@@ -6,7 +6,11 @@ final class AssistantSetup {
     String run(String command) throws Exception;
   }
 
-  static String configure(Remote remote) throws Exception {
+  static String configure(Remote remote, boolean disableGoogleVoice) throws Exception {
+    String recognizer =
+        disableGoogleVoice
+            ? ""
+            : remote.run("settings get secure voice_recognition_service").trim();
     remote.run(
         "cmd role add-role-holder --user 0 android.app.role.ASSISTANT local.tvgpt.assistant 0");
     remote.run("settings put secure assistant local.tvgpt.assistant/.AssistantService");
@@ -19,7 +23,19 @@ final class AssistantSetup {
           .equals("local.tvgpt.assistant/.AssistantService"))
         throw new IllegalStateException("Телевизор не назначил TV GPT помощником");
     }
+    if (recognizer.matches("[A-Za-z0-9_$.]+/[A-Za-z0-9_$.]+")
+        && !remote.run("settings get secure voice_recognition_service").trim().equals(recognizer)) {
+      remote.run("settings put secure voice_recognition_service '" + recognizer + "'");
+      if (!remote.run("settings get secure voice_recognition_service").trim().equals(recognizer))
+        throw new IllegalStateException("Телевизор не восстановил голосовой ввод");
+    }
     String startupWarning = startup(remote) + protect(remote);
+    if (!disableGoogleVoice
+        || !remote
+            .run("pm list packages com.google.android.katniss")
+            .matches("(?s).*(?m:^package:com\\.google\\.android\\.katniss$).*"))
+      return "TV GPT назначен системным помощником. Проверьте кнопку пульта и микрофон."
+          + startupWarning;
     remote.run("pm disable-user --user 0 com.google.android.katniss");
     if (remote
         .run("pm list packages -d com.google.android.katniss")

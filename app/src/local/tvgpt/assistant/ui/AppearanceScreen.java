@@ -9,15 +9,15 @@ import java.util.*;
 import java.util.function.*;
 import local.tvgpt.assistant.*;
 import local.tvgpt.assistant.settings.*;
+import local.tvgpt.assistant.voice.MicrophoneMode;
 
 /** The same rounded settings group as Access, with horizontal value selection. */
 public final class AppearanceScreen extends LinearLayout {
   private final AssistantPreferences prefs;
   private final VoiceSamples samples;
   private final Handler main = new Handler(Looper.getMainLooper());
-  private final List<String> voices = new ArrayList<>(VoiceCatalogue.CANDIDATES);
   private TextView voiceStatus;
-  private int voiceIndex, generation;
+  private int generation;
   private boolean disposed;
   private Runnable pending;
   private Runnable renderVoice;
@@ -29,7 +29,6 @@ public final class AppearanceScreen extends LinearLayout {
     ModelSettings.digests(c);
     prefs = new AssistantPreferences(c);
     samples = new VoiceSamples(c);
-    voiceIndex = Math.max(0, voices.indexOf(prefs.voice()));
     setOrientation(VERTICAL);
     setPadding(Screens.dp(c, 24), Screens.dp(c, 22), Screens.dp(c, 24), Screens.dp(c, 24));
     VoiceOrb orb = new VoiceOrb(c);
@@ -60,9 +59,10 @@ public final class AppearanceScreen extends LinearLayout {
         group,
         SettingsGlyph.VOICE,
         "Голос",
-        () -> title(voices.get(voiceIndex)),
+        () -> title(prefs.voice()),
         d -> {
-          voiceIndex = Math.floorMod(voiceIndex + d, voices.size());
+          List<String> voices = VoiceCatalogue.CANDIDATES;
+          prefs.voice(voices.get(Math.floorMod(voices.indexOf(prefs.voice()) + d, voices.size())));
           queuePreview();
         },
         true);
@@ -74,6 +74,17 @@ public final class AppearanceScreen extends LinearLayout {
         d -> {
           SpeechPreset[] values = SpeechPreset.values();
           prefs.preset(values[Math.floorMod(prefs.preset().ordinal() + d, values.length)]);
+        },
+        false);
+    option(
+        group,
+        SettingsGlyph.VOICE,
+        "Микрофон",
+        () -> prefs.microphoneMode().label,
+        d -> {
+          MicrophoneMode[] values = MicrophoneMode.values();
+          prefs.microphoneMode(
+              values[Math.floorMod(prefs.microphoneMode().ordinal() + d, values.length)]);
         },
         false);
     modelRows(c, group);
@@ -223,7 +234,7 @@ public final class AppearanceScreen extends LinearLayout {
   private void queuePreview() {
     cancelPreview();
     int attempt = generation;
-    String voice = voices.get(voiceIndex);
+    String voice = prefs.voice();
     pending =
         () -> {
           if (!active(attempt)) return;
@@ -236,18 +247,11 @@ public final class AppearanceScreen extends LinearLayout {
                 }
 
                 public void ready(String id) {
-                  if (active(attempt)) {
-                    prefs.verifiedVoice(id);
-                    showStatus("");
-                  }
+                  status("");
                 }
 
                 public void unavailable(String id) {
-                  if (!active(attempt)) return;
-                  voices.remove(id);
-                  if (voices.isEmpty()) voices.add("cove");
-                  voiceIndex = Math.max(0, voices.indexOf(prefs.voice()));
-                  renderVoice.run();
+                  status("Нет образца этого голоса");
                 }
               });
         };
@@ -256,7 +260,7 @@ public final class AppearanceScreen extends LinearLayout {
 
   private void showStatus(String text) {
     if (text.isEmpty()) renderVoice.run();
-    else voiceStatus.setText(text);
+    else voiceStatus.setText(title(prefs.voice()) + " · " + text);
   }
 
   private boolean active(int attempt) {
