@@ -45,6 +45,7 @@ public final class NativeWebRtcTransport implements VoiceTransport {
   private int statsTicks;
   private final boolean playbackOnly;
   private final double outputGain;
+  private final MicrophoneMode microphoneMode;
 
   public NativeWebRtcTransport(Context context, Listener listener) {
     this(context, listener, false, 1);
@@ -52,9 +53,15 @@ public final class NativeWebRtcTransport implements VoiceTransport {
 
   public NativeWebRtcTransport(
       Context context, Listener listener, boolean playbackOnly, double gain) {
+    this(context, listener, playbackOnly, gain, MicrophoneMode.AUTO);
+  }
+
+  public NativeWebRtcTransport(
+      Context context, Listener listener, boolean playbackOnly, double gain, MicrophoneMode mode) {
     this.context = context.getApplicationContext();
     this.listener = listener;
     this.playbackOnly = playbackOnly;
+    microphoneMode = mode;
     outputGain = Math.max(0, Math.min(1, gain));
   }
 
@@ -69,7 +76,8 @@ public final class NativeWebRtcTransport implements VoiceTransport {
                     .createInitializationOptions());
             initialized = true;
           }
-          audio = new NativeAudioDevice(context, new AudioCallbacks(), playbackOnly);
+          audio =
+              new NativeAudioDevice(context, new AudioCallbacks(), playbackOnly, microphoneMode);
           factory =
               PeerConnectionFactory.builder()
                   .setAudioDeviceModule(audio.module())
@@ -142,6 +150,23 @@ public final class NativeWebRtcTransport implements VoiceTransport {
           if (audio != null) audio.setMuted(value);
         },
         value);
+  }
+
+  public void restartCapture(Runnable captureReady) {
+    submit(
+        () -> {
+          if (playbackOnly || muted || audio == null || peer == null) return;
+          boolean reopen = audio.usesVoiceRecognition();
+          if (reopen) {
+            Log.i("TVGPTAudio", "Reopening microphone in the existing voice session");
+            audio.setCaptureReadyCallback(null);
+            peer.setAudioRecording(false);
+          }
+          if (closed.get()) return;
+          // Arm after the previous recorder has stopped to exclude any buffered samples.
+          audio.setCaptureReadyCallback(captureReady);
+          if (reopen) peer.setAudioRecording(true);
+        });
   }
 
   public void close(Runnable released) {

@@ -44,26 +44,41 @@ public class SessionService extends VoiceInteractionSessionService {
         finish();
         return;
       }
-      if (VoicePanel.active != null && !source.equals("wake") && !source.equals("launch")) {
-        VoicePanel.active.requestEnd();
+      TvAccessibility access = TvAccessibility.current;
+      VoicePanel active = VoicePanel.active;
+      boolean remoteButton = source.isEmpty();
+      boolean continueOverlay =
+          remoteButton && access != null && access.hasRemoteMicrophoneOverlay(active);
+      boolean handled = remoteButton && access != null && access.assistKeyHandledRecently();
+      if (active == null && handled) {
         finish();
         return;
       }
-      if (TvAccessibility.current != null) {
+      if (active != null
+          && !source.equals("wake")
+          && !source.equals("launch")
+          && !continueOverlay) {
+        active.requestEnd();
+        finish();
+        return;
+      }
+      if (access != null) {
         if (panel != null) {
           panel.close();
           panel = null;
         }
         setUiEnabled(false);
         try {
-          TvAccessibility.current.showVoiceOverlay(this, () -> finish());
+          access.showVoiceOverlay(this, this::finish);
+          if (remoteButton && access.fromSystemAssistCallback() && continueOverlay)
+            active.resumeCapture();
           if (args != null && args.getBoolean("voice_check") && VoicePanel.active != null)
             VoicePanel.active.checkVoice();
           return;
         } catch (WindowManager.BadTokenException staleToken) {
           android.util.Log.i(
               "TVGPTSession", "Accessibility window token unavailable; using system voice window");
-          TvAccessibility.current.hideVoiceOverlay(this);
+          access.hideVoiceOverlay(this);
         }
       }
       showSystemPanel();
@@ -98,7 +113,11 @@ public class SessionService extends VoiceInteractionSessionService {
                   && TvAccessibility.current.ownsVoiceOverlay(this))))
         invocation.hidden(android.os.SystemClock.uptimeMillis());
       RemoteFocus.detach(getWindow().getWindow());
-      if (TvAccessibility.current != null) TvAccessibility.current.hideVoiceOverlay(this);
+      TvAccessibility access = TvAccessibility.current;
+      if (access != null) {
+        if (access.assistKeyHandledRecently()) access.detachVoiceSession(this);
+        access.hideVoiceOverlay(this);
+      }
       if (panel != null) {
         panel.close();
         panel = null;

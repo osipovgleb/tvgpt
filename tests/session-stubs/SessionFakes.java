@@ -4,11 +4,13 @@ import android.content.Context;
 
 class VoicePanel extends android.view.View {
   static VoicePanel active;
-  int closes;
+  int closes, resumePresses;
+  boolean remoteMicrophone = true;
 
   VoicePanel(Context c, Runnable exit, boolean compact) {}
 
   void close() {
+    if (closes != 0) return;
     closes++;
     if (active == this) active = null;
   }
@@ -21,6 +23,10 @@ class VoicePanel extends android.view.View {
     active = this;
   }
 
+  void resumeCapture() {
+    resumePresses++;
+  }
+
   void checkVoice() {}
 }
 
@@ -28,7 +34,23 @@ class TvAccessibility {
   static TvAccessibility current;
   Object owner;
   VoicePanel overlay;
-  boolean rejectToken;
+  boolean rejectToken, handledAssist;
+
+  boolean fromSystemAssistCallback() {
+    return !handledAssist;
+  }
+
+  boolean assistKeyHandledRecently() {
+    return handledAssist;
+  }
+
+  void detachVoiceSession(Object owner) {
+    if (this.owner == owner) this.owner = null;
+  }
+
+  boolean hasRemoteMicrophoneOverlay(VoicePanel panel) {
+    return panel != null && overlay == panel && panel.remoteMicrophone;
+  }
 
   boolean ownsVoiceOverlay(Object owner) {
     return this.owner == owner && overlay != null;

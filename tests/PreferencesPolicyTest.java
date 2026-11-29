@@ -1,6 +1,7 @@
 package local.tvgpt.assistant;
 
 import local.tvgpt.assistant.settings.*;
+import local.tvgpt.assistant.voice.MicrophoneMode;
 
 public final class PreferencesPolicyTest {
   public static void main(String[] args) {
@@ -31,6 +32,22 @@ public final class PreferencesPolicyTest {
         if (Math.abs(white - 1) > .0001) throw new AssertionError("cloud whites changed");
       }
     }
+    for (MicrophoneMode mode : MicrophoneMode.values()) {
+      if (MicrophoneMode.parse(mode.name()) != mode) throw new AssertionError("microphone mode");
+    }
+    if (MicrophoneMode.parse("broken") != MicrophoneMode.AUTO
+        || MicrophoneMode.parse(null) != MicrophoneMode.AUTO
+        || MicrophoneMode.AUTO.resolve(false) != MicrophoneMode.MIC
+        || MicrophoneMode.AUTO.resolve(true) != MicrophoneMode.VOICE_RECOGNITION
+        || MicrophoneMode.MIC.resolve(true) != MicrophoneMode.MIC
+        || MicrophoneMode.VOICE_RECOGNITION.resolve(false) != MicrophoneMode.VOICE_RECOGNITION)
+      throw new AssertionError("microphone selection");
+    if (!MicrophoneMode.isBluetoothAddress("AA:bb:01:02:03:04")
+        || MicrophoneMode.isBluetoothAddress(null)
+        || MicrophoneMode.isBluetoothAddress("")
+        || MicrophoneMode.isBluetoothAddress("card=1;device=0")
+        || MicrophoneMode.isBluetoothAddress("AA:BB:CC:DD:EE"))
+      throw new AssertionError("Bluetooth address detection");
     System.out.println("Preferences policy tests passed");
   }
 }

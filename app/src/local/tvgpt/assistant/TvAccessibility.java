@@ -1,8 +1,15 @@
 package local.tvgpt.assistant;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.PixelFormat;
+import android.os.SystemClock;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.*;
@@ -11,27 +18,66 @@ import java.util.*;
 public class TvAccessibility extends AccessibilityService {
   static volatile TvAccessibility current;
   private VoicePanel overlay;
+  private VoicePanel backTarget;
+  private long backDownTime;
+  private int backDeviceId;
   private WindowManager windowManager;
   private WindowManager.LayoutParams overlayParams;
   private Object sessionOwner;
   private Runnable sessionExit;
   private AccessibilityNodeInfo previousSearchFocus;
+  private long lastHandledAssistKey = -10000;
+  private boolean listeningForAssist;
+  private final BroadcastReceiver assistEvents =
+      new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+          if (!"assist".equals(intent.getStringExtra("reason"))
+              || !hasRemoteMicrophoneOverlay(VoicePanel.active)) return;
+          long now = SystemClock.uptimeMillis();
+          if (!invocation.fromAssistBroadcast(now)) return;
+          lastHandledAssistKey = now;
+          android.util.Log.i("TVGPTSession", "System assist event received");
+          overlay.resumeCapture();
+        }
+      };
+  private final AssistantInvocation invocation = new AssistantInvocation();
 
   @Override
   public void onServiceConnected() {
     current = this;
+    updateBackKeyFilter();
+    if (!listeningForAssist) {
+      // Restrict the legacy broadcast to a system sender on older Android versions.
+      registerReceiver(
+          assistEvents,
+          new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+          "android.permission.STATUS_BAR",
+          null);
+      listeningForAssist = true;
+    }
+  }
+
+  private void stopAssistEvents() {
+    if (!listeningForAssist) return;
+    unregisterReceiver(assistEvents);
+    listeningForAssist = false;
   }
 
   @Override
   public boolean onUnbind(android.content.Intent intent) {
     // A disconnected service may outlive its accessibility window token.
     if (current == this) current = null;
+    stopAssistEvents();
+    backTarget = null;
     hideVoiceOverlay();
     return super.onUnbind(intent);
   }
 
   @Override
   public void onDestroy() {
+    stopAssistEvents();
+    backTarget = null;
     hideVoiceOverlay();
     ReminderPopup.dismiss(this);
     if (current == this) current = null;
@@ -43,6 +89,51 @@ public class TvAccessibility extends AccessibilityService {
 
   @Override
   public void onInterrupt() {}
+
+  @Override
+  protected boolean onKeyEvent(KeyEvent event) {
+    // The assistant also sends virtual Back events to navigate the underlying app.
+    if (event.getKeyCode() != KeyEvent.KEYCODE_BACK || event.getDeviceId() < 0) return false;
+    if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+      if (!hasRemoteMicrophoneOverlay(VoicePanel.active)) {
+        if (backTarget != null) {
+          backTarget = null;
+          updateBackKeyFilter();
+        }
+        return false;
+      }
+      backTarget = overlay;
+      backDownTime = event.getDownTime();
+      backDeviceId = event.getDeviceId();
+      return true;
+    }
+    if (backTarget == null
+        || event.getDownTime() != backDownTime
+        || event.getDeviceId() != backDeviceId) return false;
+    if (event.getAction() == KeyEvent.ACTION_UP) {
+      VoicePanel target = backTarget;
+      backTarget = null;
+      if (!hasRemoteMicrophoneOverlay(overlay)) updateBackKeyFilter();
+      if (!event.isCanceled()) {
+        // Return the key-filter response before doing any native audio teardown.
+        target.post(
+            () -> {
+              if (!hasRemoteMicrophoneOverlay(target)) return;
+              android.util.Log.i("TVGPTSession", "Physical Back; closing conversation");
+              target.requestEnd();
+            });
+      }
+    }
+    return true;
+  }
+
+  boolean fromSystemAssistCallback() {
+    return invocation.fromSystemAssistCallback(SystemClock.uptimeMillis());
+  }
+
+  boolean assistKeyHandledRecently() {
+    return SystemClock.uptimeMillis() - lastHandledAssistKey < 600;
+  }
 
   void showVoiceOverlay(Object owner, Runnable exit) {
     if (overlay != null && overlay.failed()) hideVoiceOverlay(false);
@@ -64,6 +155,21 @@ public class TvAccessibility extends AccessibilityService {
     overlayParams.y = 24;
     windowManager.addView(overlay, overlayParams);
     overlay.begin();
+    updateBackKeyFilter();
+  }
+
+  private void updateBackKeyFilter() {
+    if (current != this) return;
+    AccessibilityServiceInfo info = getServiceInfo();
+    if (info == null) return;
+    int keyFilter = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+    int flags =
+        (overlay != null && overlay.usesRemoteMicrophone()) || backTarget != null
+            ? info.flags | keyFilter
+            : info.flags & ~keyFilter;
+    if (flags == info.flags) return;
+    info.flags = flags;
+    setServiceInfo(info);
   }
 
   void hideVoiceOverlay() {
@@ -79,6 +185,16 @@ public class TvAccessibility extends AccessibilityService {
     if (finish != null) finish.run();
   }
 
+  void detachVoiceSession(Object owner) {
+    if (sessionOwner != owner) return;
+    sessionOwner = null;
+    sessionExit = null;
+  }
+
+  boolean hasRemoteMicrophoneOverlay(VoicePanel panel) {
+    return panel != null && overlay == panel && panel.usesRemoteMicrophone() && !panel.failed();
+  }
+
   boolean ownsVoiceOverlay(Object owner) {
     return sessionOwner == owner && overlay != null && !overlay.failed();
   }
@@ -91,6 +207,7 @@ public class TvAccessibility extends AccessibilityService {
     if (overlay == null) return;
     VoicePanel old = overlay;
     overlay = null;
+    updateBackKeyFilter();
     old.close();
     try {
       windowManager.removeView(old);

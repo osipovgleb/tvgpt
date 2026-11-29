@@ -33,15 +33,27 @@ public class PhysicalHomeSessionTest {
     if (VoicePanel.active != panel)
       throw new AssertionError("Late native lifecycle closed detached conversation");
     session.onShow(null, 0);
-    if (VoicePanel.active != null)
-      throw new AssertionError("Assistant key no longer closes conversation");
+    if (VoicePanel.active != panel || panel.closes != 0 || panel.resumePresses != 1)
+      throw new AssertionError("Assistant key failed to continue the existing conversation");
+    if (access.owner != session) throw new AssertionError("Overlay owner was not reattached");
+    access.handledAssist = true;
+    session.onHide();
+    if (VoicePanel.active != panel || access.owner != null)
+      throw new AssertionError("A handled assist key must preserve the overlay when Android hides");
+    session.onShow(null, 0);
+    if (panel.resumePresses != 1 || access.owner != session)
+      throw new AssertionError("The system callback must not repeat a handled physical key");
+    access.handledAssist = false;
+    panel.remoteMicrophone = false;
+    session.onShow(null, 0);
+    if (VoicePanel.active != null || panel.closes != 1 || panel.resumePresses != 1)
+      throw new AssertionError("A standard microphone must retain the original assistant toggle");
     TvAccessibility.current = null;
     SessionService.TvSession empty = new SessionService.TvSession(null);
     empty.onCloseSystemDialogs();
     if (empty.hides != 1)
       throw new AssertionError("Empty system dialog did not use Android default");
     System.out.println(
-        "PhysicalHomeSessionTest: system HOME retains Live, late callbacks safe, assist still"
-            + " toggles");
+        "PhysicalHomeSessionTest: HOME retains Live, late callbacks are safe, assist continues");
   }
 }

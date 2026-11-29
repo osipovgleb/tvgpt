@@ -87,6 +87,10 @@ final class VoiceSession {
     if (!closed && transport != null) transport.setMuted(value);
   }
 
+  synchronized void restartCapture(Runnable captureReady) {
+    if (!closed && transport != null) transport.restartCapture(captureReady);
+  }
+
   synchronized void userText(String text) {
     if (!closed && signalling != null) signalling.userText(text);
   }

@@ -4,6 +4,9 @@ import android.content.*;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
+import local.tvgpt.assistant.settings.AssistantPreferences;
+import local.tvgpt.assistant.voice.MicrophoneInput;
+import local.tvgpt.assistant.voice.MicrophoneMode;
 import local.tvgpt.assistant.voice.NativeWebRtcTransport;
 
 final class VoicePanel extends LinearLayout {
@@ -22,6 +25,8 @@ final class VoicePanel extends LinearLayout {
   private boolean started, ready, checkPending;
   private volatile boolean failed;
   private volatile int generation;
+  private int assistPress;
+  private final MicrophoneMode microphoneMode;
   private final Runnable exit;
   private final boolean compact;
   private final Handler ui = new Handler(Looper.getMainLooper());
@@ -32,6 +37,7 @@ final class VoicePanel extends LinearLayout {
 
   VoicePanel(Context c, Runnable exit, boolean compact) {
     super(c);
+    microphoneMode = MicrophoneInput.resolve(c, new AssistantPreferences(c).microphoneMode());
     this.exit = exit;
     this.compact = compact;
     if (compact) {
@@ -69,6 +75,24 @@ final class VoicePanel extends LinearLayout {
 
   boolean failed() {
     return failed;
+  }
+
+  boolean usesRemoteMicrophone() {
+    return microphoneMode == MicrophoneMode.VOICE_RECOGNITION;
+  }
+
+  void resumeCapture() {
+    if (closed || ending || muted || session == null) return;
+    android.util.Log.i("TVGPTSession", "Assistant press; continuing conversation");
+    int attempt = generation;
+    int press = ++assistPress;
+    session.restartCapture(
+        () ->
+            ui.post(
+                () -> {
+                  if (valid(attempt) && press == assistPress && !muted)
+                    SessionSounds.microphoneResumed(getContext());
+                }));
   }
 
   void requestEnd() {
@@ -132,17 +156,13 @@ final class VoicePanel extends LinearLayout {
   }
 
   private void createSession(int attempt) {
+    AssistantPreferences prefs = new AssistantPreferences(getContext());
     session =
         new VoiceSession(
             callbacks(attempt),
             callbacks ->
                 new NativeWebRtcTransport(
-                    getContext(),
-                    callbacks,
-                    false,
-                    new local.tvgpt.assistant.settings.AssistantPreferences(getContext())
-                        .preset()
-                        .outputGain),
+                    getContext(), callbacks, false, prefs.preset().outputGain, microphoneMode),
             callbacks -> new LiveSignalling(getContext(), callbacks));
   }
 
